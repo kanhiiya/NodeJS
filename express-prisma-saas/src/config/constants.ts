@@ -1,0 +1,7 @@
+export const APP_CONFIG = {
+  APP_NAME: 'SaaS Platform',
+  VERSION: '2.0.0',
+  INVITATION_EXPIRY_DAYS: 7,
+  JWT_EXPIRY_MINUTES: 15,
+  REFRESH_TOKEN_EXPIRY_DAYS: 7,
+};

@@ -1,0 +1,221 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  COMPANY_ADMIN
+  MANAGER
+  USER
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  PENDING
+}
+
+model Tenant {
+  id                    String   @id @default(uuid())
+  name                  String
+  slug                  String   @unique
+  domain                String?  @unique
+  adminId               String   @unique
+  admin                 User     @relation("CompanyAdmin", fields: [adminId], references: [id], onDelete: Cascade)
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  users                 User[]
+  posts                 Post[]
+  invitations           CompanyInvitation[]
+  auditLogs             AuditLog[]
+  apiKeys               ApiKey[]
+  subscription          Subscription?
+  
+  @@index([adminId])
+  @@map("tenants")
+}
+
+model User {
+  id                    String   @id @default(uuid())
+  email                 String   @unique
+  name                  String?
+  password              String
+  role                  Role     @default(USER)
+  isActive              Boolean  @default(true)
+  emailVerified         Boolean  @default(false)
+  refreshToken          String?
+  lastLogin             DateTime?
+  tenantId              String?
+  tenant                Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  companyAdminOf        Tenant?  @relation("CompanyAdmin")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  posts                 Post[]
+  invitationsCreated    CompanyInvitation[] @relation("CreatedBy")
+  auditLogs             AuditLog[]
+  apiKeys               ApiKey[]
+  twoFactor             TwoFactor?
+  
+  @@index([tenantId])
+  @@index([email])
+  @@map("users")
+}
+
+model CompanyInvitation {
+  id                String   @id @default(uuid())
+  companyId         String
+  company           Tenant   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  email             String
+  role              Role     @default(USER)
+  token             String   @unique
+  expiresAt         DateTime
+  acceptedAt        DateTime?
+  acceptedBy        String?
+  createdBy         String
+  createdByUser     User     @relation("CreatedBy", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt         DateTime @default(now())
+  
+  @@index([companyId])
+  @@index([email])
+  @@index([token])
+  @@map("company_invitations")
+}
+
+model Post {
+  id                String   @id @default(uuid())
+  title             String
+  content           String
+  published         Boolean  @default(false)
+  authorId          String
+  author            User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  @@index([authorId])
+  @@index([tenantId])
+  @@map("posts")
+}
+
+model AuditLog {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action            String
+  resource          String
+  resourceId        String?
+  changes           Json?
+  ipAddress         String?
+  userAgent         String?
+  status            String   @default("success")
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt         DateTime @default(now())
+  
+  @@index([userId])
+  @@index([tenantId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model ApiKey {
+  id                String   @id @default(uuid())
+  name              String
+  key               String   @unique
+  secret            String
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rateLimit         Int      @default(1000)
+  isActive          Boolean  @default(true)
+  lastUsedAt        DateTime?
+  createdAt         DateTime @default(now())
+  expiresAt         DateTime?
+  
+  @@index([key])
+  @@index([userId])
+  @@index([tenantId])
+  @@map("api_keys")
+}
+
+model Subscription {
+  id                    String   @id @default(uuid())
+  tenantId              String   @unique
+  tenant                Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan                  String   @default("FREE")
+  status                SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart    DateTime
+  currentPeriodEnd      DateTime
+  cancelledAt           DateTime?
+  stripeId              String?
+  billingEmail          String
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  usageMetrics          UsageMetric[]
+  
+  @@map("subscriptions")
+}
+
+model UsageMetric {
+  id                String   @id @default(uuid())
+  subscriptionId    String
+  subscription      Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  metric            String
+  value             Int      @default(0)
+  limit             Int?
+  resetAt           DateTime
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  @@index([subscriptionId])
+  @@map("usage_metrics")
+}
+
+model TwoFactor {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  secret            String
+  backupCodes       String[]
+  isEnabled         Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  
+  @@map("two_factors")
+}
+
+model EmailLog {
+  id                String   @id @default(uuid())
+  to                String
+  subject           String
+  templateId        String?
+  status            String   @default("pending")
+  sentAt            DateTime?
+  error             String?
+  createdAt         DateTime @default(now())
+  
+  @@index([to])
+  @@index([status])
+  @@map("email_logs")
+}
+
+model TokenBlacklist {
+  id            String   @id @default(uuid())
+  token         String   @unique
+  userId        String
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+  
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("token_blacklist")
+}
